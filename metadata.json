@@ -1,0 +1,6 @@
+{
+  "name": "ClipFlow",
+  "description": "AI-powered automated video creator using safe stock footage, trending styles, and on-device MP4 assembly.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
