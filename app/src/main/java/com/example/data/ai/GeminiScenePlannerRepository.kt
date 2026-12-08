@@ -1,8 +1,10 @@
 package com.example.data.ai
 
+import android.content.Context
 import android.util.Log
 import com.example.domain.model.TrendingStyle
 import com.example.domain.model.VideoScene
+import com.example.ensureFirebaseInitialized
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -40,7 +42,10 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded"
 )
 
-class GeminiScenePlannerRepository : ScenePlannerAiRepository {
+class GeminiScenePlannerRepository(
+    context: Context
+) : ScenePlannerAiRepository {
+    private val appContext: Context = context.applicationContext ?: context
 
     private val scenePlanSchema = Schema.obj(
         properties = mapOf(
@@ -141,6 +146,9 @@ class GeminiScenePlannerRepository : ScenePlannerAiRepository {
         targetDurationSeconds: Int,
         variationSeed: Int
     ): ScenePlanResult {
+        check(ensureFirebaseInitialized(appContext)) {
+            "Firebase কনফিগারেশন ইনিশিয়ালাইজ করা যায়নি। অনুগ্রহ করে অ্যাপটি রিস্টার্ট করে আবার চেষ্টা করুন।"
+        }
         val desiredSceneCount = when {
             targetDurationSeconds <= 60 -> (targetDurationSeconds / style.minClipSeconds).coerceIn(5, 14)
             targetDurationSeconds <= 300 -> 14

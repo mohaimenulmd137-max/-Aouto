@@ -57,7 +57,7 @@ enum class AppTab {
 
 class ClipFlowViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val aiPlanner: ScenePlannerAiRepository = GeminiScenePlannerRepository()
+    private val aiPlanner: ScenePlannerAiRepository = GeminiScenePlannerRepository(application)
     private val footageRepository = StockFootageRepository()
     private val assemblyEngine = VideoAssemblyEngine(application, footageRepository)
     private val projectRepository = VideoProjectRepository(
