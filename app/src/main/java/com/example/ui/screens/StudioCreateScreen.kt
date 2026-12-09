@@ -26,25 +26,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CropPortrait
 import androidx.compose.material.icons.filled.CropLandscape
-import androidx.compose.material.icons.filled.MovieCreation
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.CropPortrait
+import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
@@ -66,19 +63,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.AspectRatioOption
+import com.example.domain.model.MediaMixMode
+import com.example.domain.model.StoryMood
 import com.example.domain.model.TrendingStyle
-import com.example.firebase.FirebaseConfigSnapshot
-import com.example.firebase.FirebaseInitState
 import com.example.ui.GenerationStatus
-import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.EmeraldVerified
 
 private val samplePrompts = listOf(
     "রাতের বৃষ্টির শহর, নিয়ন আলো এবং সকালের সূর্যোদয়",
-    "মহাকাশ, পৃথিবীর দৃশ্য এবং রহস্যময় তারা",
-    "সমুদ্রের ঢেউ, পাহাড়ের কুয়াশা ও শান্ত প্রকৃতি",
-    "গভীর অরণ্য, অন্ধকার মেঘ এবং অনুসন্ধানের যাত্রা"
+    "গভীর রহস্যের অন্ধকার জঙ্গল, ঝড় ও শেষে আলোর দেখা",
+    "একাকী মানুষের স্মৃতি, নদীর তীর ও আশার ভোর",
+    "মহাকাশ, পৃথিবীর দৃশ্য ও বিজ্ঞানের অজানা গল্প"
 )
 
 private val durationOptions = listOf(
@@ -97,15 +93,15 @@ fun StudioCreateScreen(
     selectedStyle: TrendingStyle,
     selectedAspect: AspectRatioOption,
     selectedDurationSeconds: Int,
+    selectedMediaMix: MediaMixMode,
+    liveDetectedMood: StoryMood,
     generationStatus: GenerationStatus,
-    firebaseInitState: FirebaseInitState,
     onPromptChange: (String) -> Unit,
     onStyleSelect: (TrendingStyle) -> Unit,
     onAspectSelect: (AspectRatioOption) -> Unit,
     onDurationSelect: (Int) -> Unit,
+    onMediaMixSelect: (MediaMixMode) -> Unit,
     onGenerateClick: () -> Unit,
-    onGenerateWithoutAiClick: () -> Unit,
-    onRetryFirebaseInit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isLoading = generationStatus is GenerationStatus.Planning ||
@@ -170,37 +166,29 @@ fun StudioCreateScreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "১০০% নিরাপদ ফ্রি ফুটেজ • ভয়েসওভার ছাড়া",
+                                text = "১০০% অফ-লাইন স্টোরি ডিরেক্টর • প্রো VFX ও ক্যামেরা মোশন",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
                     }
                     Text(
-                        text = "আপনার আইডিয়া লিখুন, বাকিটা ClipFlow করবে",
+                        text = "আপনার গল্প বা অনুভূতি লিখুন",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "দৃশ্য অনুযায়ী কপিরাইট-মুক্ত ফুটেজ খুঁজে ট্রেন্ডিং স্টাইলে MP4 তৈরি ও ডাউনলোড",
+                        text = "লেখার আবেগ বুঝে ভিডিও + মোশন ইমেজ, ক্যামেরা ট্রানজিশন ও VFX কালার গ্রেডিং দিয়ে প্রো গল্প তৈরি",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            // Firebase Initialization Status & Diagnostics
-            FirebaseInitStatusBanner(
-                state = firebaseInitState,
-                isBusy = isLoading,
-                onRetry = onRetryFirebaseInit,
-                onContinueOffline = onGenerateWithoutAiClick
-            )
-
             // Prompt Section
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "১. কী ধরনের ফুটেজ ও দৃশ্য চান?",
+                    text = "১. আপনার গল্প, অনুভূতি বা দৃশ্যের ধারা লিখুন",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -216,7 +204,7 @@ fun StudioCreateScreen(
                     enabled = !isLoading,
                     placeholder = {
                         Text(
-                            text = "উদাহরণ: রাতের বৃষ্টি, শহরের নিয়ন আলো, এরপর পাহাড়ের কুয়াশা আর সকালের সূর্যোদয়...",
+                            text = "উদাহরণ: রাতের বৃষ্টি, তারপর অন্ধকার রাস্তায় টেনশন, শেষে পাহাড়ের ওপারে ভোরের আলো...",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     },
@@ -228,6 +216,32 @@ fun StudioCreateScreen(
                         unfocusedBorderColor = MaterialTheme.colorScheme.outline
                     )
                 )
+
+                // Live detected emotion & story arc badge
+                Surface(
+                    color = CyanPulse.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Psychology,
+                            contentDescription = null,
+                            tint = CyanPulse,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "গল্পের অনুভূতি: ${liveDetectedMood.labelBn} • ৫-অ্যাক্ট টেনশন আর্ক ও VFX স্বয়ংক্রিয়ভাবে যুক্ত হবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
 
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -331,10 +345,10 @@ fun StudioCreateScreen(
                 }
             }
 
-            // Aspect Ratio & Duration Section
+            // Aspect Ratio, Duration & Media Mix Section
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "৩. সাইজ ও সময়সীমা",
+                    text = "৩. সাইজ, সময়সীমা ও ফুটেজ মিক্স",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -419,6 +433,31 @@ fun StudioCreateScreen(
                         )
                     }
                 }
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(MediaMixMode.entries) { mode ->
+                        val selected = selectedMediaMix == mode
+                        FilterChip(
+                            selected = selected,
+                            onClick = { if (!isLoading) onMediaMixSelect(mode) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.MovieFilter,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(mode.labelBn) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                selectedLeadingIconColor = CyanPulse
+                            )
+                        )
+                    }
+                }
             }
 
             // Progress / Error feedback
@@ -453,7 +492,7 @@ fun StudioCreateScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "নিরাপদ ফুটেজ খোঁজা ও যাচাই চলছে (${generationStatus.current}/${generationStatus.total})...",
+                                    text = "নিরাপদ ভিডিও ও ইমেজ যাচাই চলছে (${generationStatus.current}/${generationStatus.total})...",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 LinearProgressIndicator(
@@ -507,7 +546,7 @@ fun StudioCreateScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "ফুটেজ যাচাই ও সাজানো হচ্ছে...",
+                        text = "ফুটেজ যাচাই ও গল্প সাজানো হচ্ছে...",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -518,7 +557,7 @@ fun StudioCreateScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "ফুটেজ খুঁজে ভিডিও সাজাও",
+                        text = "গল্প অনুযায়ী ভিডিও সাজাও",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -526,172 +565,6 @@ fun StudioCreateScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun FirebaseInitStatusBanner(
-    state: FirebaseInitState,
-    isBusy: Boolean,
-    onRetry: () -> Unit,
-    onContinueOffline: () -> Unit
-) {
-    when (state) {
-        FirebaseInitState.Checking -> {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(
-                        text = "Firebase AI কনফিগারেশন যাচাই হচ্ছে...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-        is FirebaseInitState.Ready -> {
-            Surface(
-                color = EmeraldVerified.copy(alpha = 0.1f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = EmeraldVerified,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Gemini AI সক্রিয় • প্রজেক্ট: ${state.config.projectId ?: "Ready"} • ${state.appCheckMode}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EmeraldVerified,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-        is FirebaseInitState.MissingConfig -> {
-            FirebaseErrorDiagnosticCard(
-                title = "Firebase কনফিগারেশন পাওয়া যায়নি",
-                reason = state.reason,
-                config = state.config,
-                technicalDetail = "Missing keys: ${state.config.missingKeys.joinToString(", ")}",
-                isBusy = isBusy,
-                onRetry = onRetry,
-                onContinueOffline = onContinueOffline
-            )
-        }
-        is FirebaseInitState.Failed -> {
-            FirebaseErrorDiagnosticCard(
-                title = "Firebase চালু হতে ব্যর্থ হয়েছে",
-                reason = state.reason,
-                config = state.config,
-                technicalDetail = state.technicalDetail,
-                isBusy = isBusy,
-                onRetry = onRetry,
-                onContinueOffline = onContinueOffline
-            )
-        }
-    }
-}
-
-@Composable
-private fun FirebaseErrorDiagnosticCard(
-    title: String,
-    reason: String,
-    config: FirebaseConfigSnapshot?,
-    technicalDetail: String,
-    isBusy: Boolean,
-    onRetry: () -> Unit,
-    onContinueOffline: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = AmberHighlight.copy(alpha = 0.12f)
-        ),
-        border = BorderStroke(1.dp, AmberHighlight.copy(alpha = 0.6f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("firebase_diagnostic_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.WarningAmber,
-                    contentDescription = null,
-                    tint = AmberHighlight
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = AmberHighlight
-                )
-            }
-            Text(
-                text = reason,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (config != null) {
-                Text(
-                    text = "Package: ${config.packageName} | AppID: ${if (config.hasGoogleAppId) "OK" else "Missing"} | ApiKey: ${if (config.hasGoogleApiKey) "OK" else "Missing"} | ProjectID: ${if (config.hasProjectId) "OK" else "Missing"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (technicalDetail.isNotBlank()) {
-                Text(
-                    text = technicalDetail,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onRetry,
-                    enabled = !isBusy,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("আবার যাচাই", maxLines = 1)
-                }
-                FilledTonalButton(
-                    onClick = onContinueOffline,
-                    enabled = !isBusy,
-                    modifier = Modifier.weight(1.3f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("AI ছাড়া ফুটেজে বানান", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
         }
     }
 }

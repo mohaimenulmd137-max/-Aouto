@@ -21,7 +21,6 @@ class StockFootageRepository(
             onProgress(idx + 1, scenes.size)
             var candidates = searchClient.searchSafeStockMedia(scene.searchQuery)
             if (candidates.none { it.mediaUrl !in usedUrls }) {
-                // Broaden fallback query if specific phrase returned empty or already used
                 val broadQuery = scene.searchQuery.split(" ").firstOrNull()?.takeIf { it.length > 2 } ?: "nature"
                 candidates = searchClient.searchSafeStockMedia(broadQuery)
             }
@@ -29,7 +28,8 @@ class StockFootageRepository(
                 candidates = candidates,
                 query = scene.searchQuery,
                 targetAspect = aspectRatio,
-                usedUrls = usedUrls
+                usedUrls = usedUrls,
+                preferImage = scene.preferImage
             )
             checked.selected?.let { usedUrls.add(it.mediaUrl) }
             updated.add(
@@ -47,14 +47,16 @@ class StockFootageRepository(
     suspend fun searchAlternativesForScene(
         query: String,
         aspectRatio: AspectRatioOption,
-        excludedUrls: Set<String>
+        excludedUrls: Set<String>,
+        preferImage: Boolean = false
     ): CheckedClipSelection {
         val candidates = searchClient.searchSafeStockMedia(query)
         return qualityChecker.evaluateAndSelect(
             candidates = candidates,
             query = query,
             targetAspect = aspectRatio,
-            usedUrls = excludedUrls
+            usedUrls = excludedUrls,
+            preferImage = preferImage
         )
     }
 

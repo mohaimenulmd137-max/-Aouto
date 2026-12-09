@@ -28,9 +28,9 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +94,8 @@ fun StoryboardScreen(
     onShareExported: (filePath: String) -> Unit,
     onSwapClip: (sceneId: String, clip: StockMediaItem) -> Unit,
     onCustomSearchScene: (sceneId: String, query: String) -> Unit,
+    onCycleCameraMotion: (sceneId: String) -> Unit,
+    onCycleVfxGrade: (sceneId: String) -> Unit,
     onAdjustDuration: (sceneId: String, delta: Int) -> Unit,
     onMoveScene: (sceneId: String, moveUp: Boolean) -> Unit,
     onRemoveScene: (sceneId: String) -> Unit,
@@ -119,7 +123,7 @@ fun StoryboardScreen(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = "স্টুডিও ট্যাবে গিয়ে আপনার পছন্দের বিষয় লিখুন এবং এক ক্লিকে নিরাপদ ফুটেজ দিয়ে ভিডিও তৈরি করুন।",
+                    text = "স্টুডিও ট্যাবে গিয়ে আপনার পছন্দের গল্প বা বিষয় লিখুন এবং প্রো এডিটিংয়ে ভিডিও তৈরি করুন।",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -160,15 +164,13 @@ fun StoryboardScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // AI Plan Banner (Gemini AI or Offline Sample notice)
-                if (project.aiNotice.isNotBlank()) {
-                    val isSample = project.isSampleAiPlan
-                    val accentColor = if (isSample) AmberHighlight else CyanPulse
+                // 5-Act Story Direction Summary Banner
+                if (project.aiNotice.isNotBlank() || project.detectedMoodLabel.isNotBlank()) {
                     item {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+                            border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.55f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -177,15 +179,17 @@ fun StoryboardScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isSample) Icons.Default.Info else Icons.Default.AutoAwesome,
+                                    imageVector = Icons.Default.AutoAwesome,
                                     contentDescription = null,
-                                    tint = accentColor,
+                                    tint = CyanPulse,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = project.aiNotice,
+                                    text = project.aiNotice.ifBlank {
+                                        "${project.detectedMoodLabel} • ৫-অ্যাক্ট প্রো স্টোরি ফ্লো"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -275,7 +279,7 @@ fun StoryboardScreen(
                                     )
                                 }
                                 Text(
-                                    text = "আপনার MP4 ভিডিওটি Movies/ClipFlow গ্যালারিতে সেভ হয়েছে। নিচ থেকে দেখতে বা শেয়ার করতে পারেন।",
+                                    text = "আপনার প্রো VFX ও ক্যামেরা মোশনসহ MP4 ভিডিওটি Movies/ClipFlow গ্যালারিতে সেভ হয়েছে।",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -325,6 +329,8 @@ fun StoryboardScreen(
                             searchDialogScene = scene
                             searchQueryText = scene.searchQuery
                         },
+                        onCycleCameraMotion = { onCycleCameraMotion(scene.id) },
+                        onCycleVfxGrade = { onCycleVfxGrade(scene.id) },
                         onAdjustDuration = { delta -> onAdjustDuration(scene.id, delta) },
                         onMoveUp = { onMoveScene(scene.id, true) },
                         onMoveDown = { onMoveScene(scene.id, false) },
@@ -362,7 +368,7 @@ fun StoryboardScreen(
                         }
                         is ExportStatus.Rendering -> {
                             Text(
-                                text = "MP4 ভিডিও জোড়া লাগানো ও সেভ হচ্ছে... ${exportStatus.percent}%",
+                                text = "ক্যামেরা মোশন, VFX ও MP4 রেন্ডারিং চলছে... ${exportStatus.percent}%",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             LinearProgressIndicator(
@@ -397,9 +403,9 @@ fun StoryboardScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isExporting) {
-                                "ভিডিও তৈরি হচ্ছে..."
+                                "প্রো ভিডিও রেন্ডার হচ্ছে..."
                             } else {
-                                "রেডিমেড MP4 তৈরি ও ডাউনলোড করো"
+                                "প্রো VFX সহ MP4 তৈরি ও ডাউনলোড করো"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
@@ -460,6 +466,8 @@ private fun SceneEditorCard(
     onPreview: (StockMediaItem) -> Unit,
     onSwapClip: (StockMediaItem) -> Unit,
     onOpenCustomSearch: () -> Unit,
+    onCycleCameraMotion: () -> Unit,
+    onCycleVfxGrade: () -> Unit,
     onAdjustDuration: (Int) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -568,6 +576,28 @@ private fun SceneEditorCard(
                 }
             }
 
+            // Camera Motion + VFX Color Grade Chips (tap to cycle)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                InteractiveEffectPill(
+                    icon = Icons.Default.Videocam,
+                    label = scene.cameraMotion.label,
+                    color = CyanPulse,
+                    enabled = enabled,
+                    onClick = onCycleCameraMotion
+                )
+                InteractiveEffectPill(
+                    icon = Icons.Default.ColorLens,
+                    label = scene.vfxGrade.label,
+                    color = MaterialTheme.colorScheme.primary,
+                    enabled = enabled,
+                    onClick = onCycleVfxGrade
+                )
+            }
+
             // Duration & Reorder Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -592,7 +622,7 @@ private fun SceneEditorCard(
                     )
                     IconButton(
                         onClick = { onAdjustDuration(1) },
-                        enabled = enabled && scene.durationSeconds < 30,
+                        enabled = enabled && scene.durationSeconds < 45,
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "সময় বাড়ান")
@@ -674,6 +704,42 @@ private fun SceneEditorCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InteractiveEffectPill(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = color.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = color
+            )
         }
     }
 }

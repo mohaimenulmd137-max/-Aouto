@@ -18,7 +18,8 @@ class FootageQualityChecker {
         candidates: List<StockMediaItem>,
         query: String,
         targetAspect: AspectRatioOption,
-        usedUrls: Set<String>
+        usedUrls: Set<String>,
+        preferImage: Boolean = false
     ): CheckedClipSelection {
         val queryTokens = query.lowercase().split(" ", ",", ".").filter { it.length >= 3 }
 
@@ -30,11 +31,16 @@ class FootageQualityChecker {
             }
             .map { item ->
                 var score = 0
-                if (item.mediaType == StockMediaType.VIDEO) score += 45 else score += 20
+                score += if (preferImage) {
+                    if (item.mediaType == StockMediaType.IMAGE) 45 else 28
+                } else {
+                    if (item.mediaType == StockMediaType.VIDEO) 45 else 24
+                }
+
                 if (item.width >= 720) score += 20
                 val isPortrait = item.height > item.width
                 val wantsPortrait = targetAspect == AspectRatioOption.PORTRAIT_9_16
-                if (isPortrait == wantsPortrait) score += 15 else score += 5
+                score += if (isPortrait == wantsPortrait) 15 else 5
 
                 val lowerTitle = item.title.lowercase()
                 val matches = queryTokens.count { token -> token in lowerTitle }
@@ -43,7 +49,7 @@ class FootageQualityChecker {
                 val badge = when {
                     item.mediaType == StockMediaType.VIDEO && item.width >= 720 -> "Verified HD Video"
                     item.mediaType == StockMediaType.VIDEO -> "Verified MP4"
-                    else -> "HD Motion Slide"
+                    else -> "Cinematic Motion Photo"
                 }
                 item.copy(qualityScore = score.coerceIn(0, 100), qualityBadge = badge)
             }
@@ -57,7 +63,7 @@ class FootageQualityChecker {
                 selected = null,
                 alternatives = emptyList(),
                 status = ClipCheckStatus.NEEDS_CLIP,
-                note = "কোনো নিরাপদ ক্লিপ পাওয়া যায়নি—কীওয়ার্ড বদলে আবার খুঁজুন"
+                note = "কোনো নিরাপদ ফুটেজ পাওয়া যায়নি—কীওয়ার্ড বদলে আবার খুঁজুন"
             )
             selected.mediaType == StockMediaType.VIDEO -> CheckedClipSelection(
                 selected = selected,
@@ -69,7 +75,7 @@ class FootageQualityChecker {
                 selected = selected,
                 alternatives = alternatives,
                 status = ClipCheckStatus.VERIFIED_MOTION_SLIDE,
-                note = "${selected.sourceName} • অটো মোশন ক্লিপ"
+                note = "${selected.sourceName} • মোশন ফটোগ্রাফি (${selected.qualityScore}/100)"
             )
         }
     }

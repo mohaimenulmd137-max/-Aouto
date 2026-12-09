@@ -11,6 +11,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.example.domain.model.AspectRatioOption
+import com.example.domain.model.MediaMixMode
 import com.example.domain.model.TrendingStyle
 import com.example.domain.model.VideoProject
 import com.example.domain.model.VideoScene
@@ -26,6 +27,8 @@ data class VideoProjectEntity(
     val aspectRatioName: String,
     val targetDurationSeconds: Int,
     val scenesJson: String,
+    val detectedMoodLabel: String,
+    val mediaMixModeName: String,
     val isSampleAiPlan: Boolean,
     val aiNotice: String,
     val exportedFilePath: String?,
@@ -48,7 +51,7 @@ interface VideoProjectDao {
     suspend fun deleteProjectById(id: String)
 }
 
-@Database(entities = [VideoProjectEntity::class], version = 1, exportSchema = false)
+@Database(entities = [VideoProjectEntity::class], version = 2, exportSchema = false)
 abstract class ClipFlowDatabase : RoomDatabase() {
     abstract fun videoProjectDao(): VideoProjectDao
 
@@ -62,7 +65,10 @@ abstract class ClipFlowDatabase : RoomDatabase() {
                     context.applicationContext,
                     ClipFlowDatabase::class.java,
                     "clipflow_db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }
@@ -95,6 +101,8 @@ class VideoProjectRepository(private val dao: VideoProjectDao) {
             aspectRatioName = aspectRatio.name,
             targetDurationSeconds = targetDurationSeconds,
             scenesJson = json.encodeToString(scenes),
+            detectedMoodLabel = detectedMoodLabel,
+            mediaMixModeName = mediaMixMode.name,
             isSampleAiPlan = isSampleAiPlan,
             aiNotice = aiNotice,
             exportedFilePath = exportedFilePath,
@@ -110,6 +118,8 @@ class VideoProjectRepository(private val dao: VideoProjectDao) {
             .getOrDefault(AspectRatioOption.PORTRAIT_9_16)
         val parsedScenes = runCatching { json.decodeFromString<List<VideoScene>>(scenesJson) }
             .getOrDefault(emptyList())
+        val mixMode = runCatching { MediaMixMode.valueOf(mediaMixModeName) }
+            .getOrDefault(MediaMixMode.VIDEO_AND_IMAGES)
         return VideoProject(
             id = id,
             prompt = prompt,
@@ -117,6 +127,8 @@ class VideoProjectRepository(private val dao: VideoProjectDao) {
             aspectRatio = aspect,
             targetDurationSeconds = targetDurationSeconds,
             scenes = parsedScenes,
+            detectedMoodLabel = detectedMoodLabel,
+            mediaMixMode = mixMode,
             isSampleAiPlan = isSampleAiPlan,
             aiNotice = aiNotice,
             exportedFilePath = exportedFilePath,

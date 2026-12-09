@@ -7,30 +7,29 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.ai.FirebaseNotConfiguredException
-import com.example.data.ai.GeminiScenePlannerRepository
-import com.example.data.ai.OfflineSampleScenePlannerRepository
-import com.example.data.ai.ScenePlannerAiRepository
-import com.example.firebase.FirebaseInitManager
-import com.example.firebase.FirebaseInitState
 import com.example.data.local.ClipFlowDatabase
 import com.example.data.local.VideoProjectRepository
 import com.example.data.media.AssemblyProgress
 import com.example.data.media.VideoAssemblyEngine
 import com.example.data.network.StockFootageRepository
+import com.example.data.story.StoryDirectorEngine
 import com.example.domain.model.AspectRatioOption
+import com.example.domain.model.CameraMotion
 import com.example.domain.model.ClipCheckStatus
+import com.example.domain.model.MediaMixMode
 import com.example.domain.model.StockMediaItem
 import com.example.domain.model.StockMediaType
+import com.example.domain.model.StoryMood
 import com.example.domain.model.TrendingStyle
+import com.example.domain.model.VfxGrade
 import com.example.domain.model.VideoProject
 import com.example.domain.model.VideoScene
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -61,15 +60,12 @@ enum class AppTab {
 
 class ClipFlowViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val aiPlanner: ScenePlannerAiRepository = GeminiScenePlannerRepository(application)
-    private val offlinePlanner: ScenePlannerAiRepository = OfflineSampleScenePlannerRepository()
+    private val storyDirector = StoryDirectorEngine()
     private val footageRepository = StockFootageRepository()
     private val assemblyEngine = VideoAssemblyEngine(application, footageRepository)
     private val projectRepository = VideoProjectRepository(
         ClipFlowDatabase.getInstance(application).videoProjectDao()
     )
-
-    val firebaseInitState: StateFlow<FirebaseInitState> = FirebaseInitManager.initState
 
     val savedProjects: StateFlow<List<VideoProject>> = projectRepository.allProjects
         .stateIn(
@@ -84,7 +80,7 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
     private val _promptInput = MutableStateFlow("")
     val promptInput: StateFlow<String> = _promptInput.asStateFlow()
 
-    private val _selectedStyle = MutableStateFlow(TrendingStyle.VIRAL_FAST_CUT)
+    private val _selectedStyle = MutableStateFlow(TrendingStyle.CINEMATIC_STORY)
     val selectedStyle: StateFlow<TrendingStyle> = _selectedStyle.asStateFlow()
 
     private val _selectedAspect = MutableStateFlow(AspectRatioOption.PORTRAIT_9_16)
@@ -92,6 +88,17 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
 
     private val _selectedDurationSeconds = MutableStateFlow(60)
     val selectedDurationSeconds: StateFlow<Int> = _selectedDurationSeconds.asStateFlow()
+
+    private val _selectedMediaMix = MutableStateFlow(MediaMixMode.VIDEO_AND_IMAGES)
+    val selectedMediaMix: StateFlow<MediaMixMode> = _selectedMediaMix.asStateFlow()
+
+    val liveDetectedMood: StateFlow<StoryMood> = combine(_promptInput, _selectedStyle) { prompt, style ->
+        storyDirector.detectStoryMood(prompt, style)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StoryMood.NATURE_SERENE
+    )
 
     private val _generationStatus = MutableStateFlow<GenerationStatus>(GenerationStatus.Idle)
     val generationStatus: StateFlow<GenerationStatus> = _generationStatus.asStateFlow()
@@ -134,18 +141,15 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
         _selectedDurationSeconds.value = seconds
     }
 
-    fun retryFirebaseInit() {
-        FirebaseInitManager.initialize(getApplication())
-        if (_generationStatus.value is GenerationStatus.Error) {
-            _generationStatus.value = GenerationStatus.Idle
-        }
+    fun selectMediaMix(mode: MediaMixMode) {
+        _selectedMediaMix.value = mode
     }
 
     fun createVideoPlan() {
         val prompt = _promptInput.value.trim()
         if (prompt.isBlank()) {
             _generationStatus.value = GenerationStatus.Error(
-                "অনুগ্রহ করে আপনি কী ধরনের ভিডিও চান তা লিখুন।"
+                "অনুগ্রহ করে আপনি কী ধরনের গল্প বা ভিডিও চান তা লিখুন।"
             )
             return
         }
@@ -156,28 +160,8 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
             style = _selectedStyle.value,
             aspect = _selectedAspect.value,
             targetSeconds = _selectedDurationSeconds.value,
-            excludedUrls = emptySet(),
-            useOfflinePlanner = false
-        )
-    }
-
-    fun createVideoPlanWithoutAi() {
-        val prompt = _promptInput.value.trim()
-        if (prompt.isBlank()) {
-            _generationStatus.value = GenerationStatus.Error(
-                "অনুগ্রহ করে আপনি কী ধরনের ভিডিও চান তা লিখুন।"
-            )
-            return
-        }
-        seenUrlsForRegeneration.clear()
-        regenerationCounter = 0
-        buildProjectInternal(
-            prompt = prompt,
-            style = _selectedStyle.value,
-            aspect = _selectedAspect.value,
-            targetSeconds = _selectedDurationSeconds.value,
-            excludedUrls = emptySet(),
-            useOfflinePlanner = true
+            mediaMixMode = _selectedMediaMix.value,
+            excludedUrls = emptySet()
         )
     }
 
@@ -192,8 +176,8 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
             style = existing.style,
             aspect = existing.aspectRatio,
             targetSeconds = existing.targetDurationSeconds,
-            excludedUrls = seenUrlsForRegeneration.toSet(),
-            useOfflinePlanner = existing.isSampleAiPlan
+            mediaMixMode = existing.mediaMixMode,
+            excludedUrls = seenUrlsForRegeneration.toSet()
         )
     }
 
@@ -202,33 +186,34 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
         style: TrendingStyle,
         aspect: AspectRatioOption,
         targetSeconds: Int,
-        excludedUrls: Set<String>,
-        useOfflinePlanner: Boolean
+        mediaMixMode: MediaMixMode,
+        excludedUrls: Set<String>
     ) {
         viewModelScope.launch {
             _exportStatus.value = ExportStatus.Idle
             _generationStatus.value = GenerationStatus.Planning(
-                "দৃশ্য পরিকল্পনা তৈরি হচ্ছে..."
+                "লেখার আবেগ ও ৫-অ্যাক্ট গল্প সাজানো হচ্ছে..."
             )
             try {
-                val activePlanner = if (useOfflinePlanner) offlinePlanner else aiPlanner
-                val plan = activePlanner.planScenes(
+                val plan = storyDirector.buildStoryPlan(
                     prompt = prompt,
                     style = style,
                     targetDurationSeconds = targetSeconds,
+                    mediaMixMode = mediaMixMode,
                     variationSeed = regenerationCounter
                 )
 
                 val plannedScenes = plan.scenes
-                // Fetch unique chapter queries in parallel/sequence and map onto scenes cleanly
                 val distinctQueries = plannedScenes.map { it.searchQuery }.distinct()
                 val querySeeds = distinctQueries.mapIndexed { idx, q ->
+                    val prefersImg = plannedScenes.firstOrNull { it.searchQuery == q }?.preferImage ?: false
                     VideoScene(
                         id = "seed_$idx",
                         index = idx + 1,
                         sceneTitle = q,
                         searchQuery = q,
-                        durationSeconds = 5
+                        durationSeconds = 5,
+                        preferImage = prefersImg
                     )
                 }
 
@@ -241,19 +226,38 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 val mediaPoolByQuery = populatedSeeds.associateBy { it.searchQuery }
-                val allVerifiedFallbackPool = populatedSeeds.mapNotNull { it.selectedMedia }
+                val allVerifiedPool = populatedSeeds.flatMap {
+                    listOfNotNull(it.selectedMedia) + it.alternatives
+                }.distinctBy { it.mediaUrl }
 
-                val finalScenes = plannedScenes.mapIndexed { idx, scene ->
+                val usedInStory = mutableSetOf<String>()
+                var lastPickedUrl: String? = null
+
+                val finalScenes = plannedScenes.map { scene ->
                     val seed = mediaPoolByQuery[scene.searchQuery]
                     val candidatePool = buildList {
                         seed?.selectedMedia?.let { add(it) }
                         seed?.alternatives?.let { addAll(it) }
-                        addAll(allVerifiedFallbackPool)
+                        addAll(allVerifiedPool)
                     }.distinctBy { it.mediaUrl }
 
-                    val picked = if (candidatePool.isNotEmpty()) {
-                        candidatePool[idx % candidatePool.size]
-                    } else null
+                    val wantsImage = mediaMixMode == MediaMixMode.VIDEO_AND_IMAGES && scene.preferImage
+                    val desiredType = if (wantsImage) StockMediaType.IMAGE else StockMediaType.VIDEO
+
+                    val picked = candidatePool.firstOrNull {
+                        it.mediaType == desiredType && it.mediaUrl !in usedInStory
+                    } ?: candidatePool.firstOrNull {
+                        it.mediaUrl !in usedInStory
+                    } ?: candidatePool.firstOrNull {
+                        it.mediaType == desiredType && it.mediaUrl != lastPickedUrl
+                    } ?: candidatePool.firstOrNull {
+                        it.mediaUrl != lastPickedUrl
+                    } ?: candidatePool.firstOrNull()
+
+                    picked?.let {
+                        usedInStory.add(it.mediaUrl)
+                        lastPickedUrl = it.mediaUrl
+                    }
 
                     val alts = candidatePool.filter { it.mediaUrl != picked?.mediaUrl }.take(6)
                     val status = when {
@@ -261,9 +265,13 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
                         picked.mediaType == StockMediaType.VIDEO -> ClipCheckStatus.VERIFIED_VIDEO
                         else -> ClipCheckStatus.VERIFIED_MOTION_SLIDE
                     }
-                    val note = picked?.let {
-                        "${it.sourceName} • স্কোর ${it.qualityScore}/100"
-                    } ?: "ফুটেজ পাওয়া যায়নি—নতুন কীওয়ার্ড দিন"
+                    val note = when {
+                        picked == null -> "ফুটেজ পাওয়া যায়নি—নতুন কীওয়ার্ড দিন"
+                        picked.mediaType == StockMediaType.VIDEO ->
+                            "${picked.sourceName} • ভিডিও (${picked.qualityScore}/100)"
+                        else ->
+                            "${picked.sourceName} • মোশন ইমেজ (${picked.qualityScore}/100)"
+                    }
 
                     scene.copy(
                         selectedMedia = picked,
@@ -280,24 +288,16 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
                     aspectRatio = aspect,
                     targetDurationSeconds = targetSeconds,
                     scenes = finalScenes,
-                    isSampleAiPlan = plan.isSampleFallback,
-                    aiNotice = plan.aiNotice
+                    detectedMoodLabel = plan.mood.labelBn,
+                    mediaMixMode = mediaMixMode,
+                    isSampleAiPlan = false,
+                    aiNotice = plan.storySummaryBn
                 )
 
                 _currentProject.value = project
                 projectRepository.saveProject(project)
                 _generationStatus.value = GenerationStatus.Idle
                 _activeTab.value = AppTab.STORYBOARD
-            } catch (e: FirebaseNotConfiguredException) {
-                Log.e(TAG, "Firebase not configured: ${e.message}", e)
-                _generationStatus.value = GenerationStatus.Error(
-                    e.message ?: "Firebase কনফিগারেশন পাওয়া যায়নি।"
-                )
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini scene planning timed out", e)
-                _generationStatus.value = GenerationStatus.Error(
-                    "AI দৃশ্য পরিকল্পনা করতে সময় বেশি নিয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
-                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -323,11 +323,16 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     ClipCheckStatus.VERIFIED_MOTION_SLIDE
                 }
+                val note = if (newClip.mediaType == StockMediaType.VIDEO) {
+                    "${newClip.sourceName} • ভিডিও (${newClip.qualityScore}/100)"
+                } else {
+                    "${newClip.sourceName} • মোশন ইমেজ (${newClip.qualityScore}/100)"
+                }
                 scene.copy(
                     selectedMedia = newClip,
                     alternatives = updatedAlts,
                     checkStatus = status,
-                    checkNote = "${newClip.sourceName} • স্কোর ${newClip.qualityScore}/100"
+                    checkNote = note
                 )
             } else {
                 scene
@@ -342,11 +347,13 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
         if (trimmed.isBlank()) return
 
         viewModelScope.launch {
+            val targetScene = project.scenes.firstOrNull { it.id == sceneId }
             val usedUrls = project.scenes.mapNotNull { it.selectedMedia?.mediaUrl }.toSet()
             val checked = footageRepository.searchAlternativesForScene(
                 query = trimmed,
                 aspectRatio = project.aspectRatio,
-                excludedUrls = usedUrls
+                excludedUrls = usedUrls,
+                preferImage = targetScene?.preferImage ?: false
             )
             val updatedScenes = project.scenes.map { scene ->
                 if (scene.id == sceneId) {
@@ -365,11 +372,39 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun cycleSceneCameraMotion(sceneId: String) {
+        val project = _currentProject.value ?: return
+        val motions = CameraMotion.entries
+        val updatedScenes = project.scenes.map { scene ->
+            if (scene.id == sceneId) {
+                val next = motions[(motions.indexOf(scene.cameraMotion) + 1) % motions.size]
+                scene.copy(cameraMotion = next)
+            } else {
+                scene
+            }
+        }
+        updateAndPersistProject(project.copy(scenes = updatedScenes, exportedFilePath = null))
+    }
+
+    fun cycleSceneVfxGrade(sceneId: String) {
+        val project = _currentProject.value ?: return
+        val grades = VfxGrade.entries
+        val updatedScenes = project.scenes.map { scene ->
+            if (scene.id == sceneId) {
+                val next = grades[(grades.indexOf(scene.vfxGrade) + 1) % grades.size]
+                scene.copy(vfxGrade = next)
+            } else {
+                scene
+            }
+        }
+        updateAndPersistProject(project.copy(scenes = updatedScenes, exportedFilePath = null))
+    }
+
     fun adjustSceneDuration(sceneId: String, deltaSeconds: Int) {
         val project = _currentProject.value ?: return
         val updatedScenes = project.scenes.map { scene ->
             if (scene.id == sceneId) {
-                val nextDuration = (scene.durationSeconds + deltaSeconds).coerceIn(2, 30)
+                val nextDuration = (scene.durationSeconds + deltaSeconds).coerceIn(2, 45)
                 scene.copy(durationSeconds = nextDuration)
             } else {
                 scene

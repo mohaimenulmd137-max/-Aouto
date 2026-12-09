@@ -20,7 +20,9 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.example.data.network.StockFootageRepository
 import com.example.domain.model.AspectRatioOption
+import com.example.domain.model.CameraMotion
 import com.example.domain.model.StockMediaType
+import com.example.domain.model.VfxGrade
 import com.example.domain.model.VideoProject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -39,6 +41,14 @@ sealed interface AssemblyProgress {
 data class AssemblyResult(
     val exportedFile: File,
     val galleryUri: Uri?
+)
+
+private data class PreparedSceneClip(
+    val durationSeconds: Int,
+    val file: File,
+    val mediaType: StockMediaType,
+    val cameraMotion: CameraMotion,
+    val vfxGrade: VfxGrade
 )
 
 class VideoAssemblyEngine(
@@ -86,7 +96,13 @@ class VideoAssemblyEngine(
         val preparedScenes = activeScenes.mapNotNull { scene ->
             val media = scene.selectedMedia ?: return@mapNotNull null
             val local = downloadedFilesByUrl[media.mediaUrl] ?: return@mapNotNull null
-            Triple(scene.durationSeconds, local.first, local.second)
+            PreparedSceneClip(
+                durationSeconds = scene.durationSeconds,
+                file = local.first,
+                mediaType = local.second,
+                cameraMotion = scene.cameraMotion,
+                vfxGrade = scene.vfxGrade
+            )
         }
 
         require(preparedScenes.isNotEmpty()) {
@@ -109,7 +125,7 @@ class VideoAssemblyEngine(
 
     @OptIn(UnstableApi::class)
     private fun buildComposition(
-        items: List<Triple<Int, File, StockMediaType>>,
+        items: List<PreparedSceneClip>,
         aspectRatio: AspectRatioOption
     ): Composition {
         val presentationEffect = Presentation.createForWidthAndHeight(
@@ -118,17 +134,23 @@ class VideoAssemblyEngine(
             Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
         )
 
-        val editedItems = items.map { (durationSeconds, file, type) ->
-            val requestedMs = (durationSeconds * 1000L).coerceAtLeast(1500L)
-            val fileUri = Uri.fromFile(file)
+        val editedItems = items.map { clip ->
+            val requestedMs = (clip.durationSeconds * 1000L).coerceAtLeast(1500L)
+            val fileUri = Uri.fromFile(clip.file)
 
-            if (type == StockMediaType.VIDEO) {
-                val actualDurationMs = readVideoDurationMs(file)
+            if (clip.mediaType == StockMediaType.VIDEO) {
+                val actualDurationMs = readVideoDurationMs(clip.file)
                 val safeEndMs = if (actualDurationMs > 1000L) {
                     minOf(requestedMs, actualDurationMs)
                 } else {
                     requestedMs
                 }
+                val sceneEffects = VideoVfxFactory.buildSceneEffects(
+                    presentation = presentationEffect,
+                    durationMs = safeEndMs,
+                    cameraMotion = clip.cameraMotion,
+                    vfxGrade = clip.vfxGrade
+                )
                 val mediaItem = MediaItem.Builder()
                     .setUri(fileUri)
                     .setClippingConfiguration(
@@ -140,9 +162,15 @@ class VideoAssemblyEngine(
                     .build()
                 EditedMediaItem.Builder(mediaItem)
                     .setRemoveAudio(true)
-                    .setEffects(Effects(emptyList(), listOf(presentationEffect)))
+                    .setEffects(Effects(emptyList(), sceneEffects))
                     .build()
             } else {
+                val sceneEffects = VideoVfxFactory.buildSceneEffects(
+                    presentation = presentationEffect,
+                    durationMs = requestedMs,
+                    cameraMotion = clip.cameraMotion,
+                    vfxGrade = clip.vfxGrade
+                )
                 val mediaItem = MediaItem.Builder()
                     .setUri(fileUri)
                     .setImageDurationMs(requestedMs)
@@ -150,7 +178,7 @@ class VideoAssemblyEngine(
                 EditedMediaItem.Builder(mediaItem)
                     .setFrameRate(30)
                     .setRemoveAudio(true)
-                    .setEffects(Effects(emptyList(), listOf(presentationEffect)))
+                    .setEffects(Effects(emptyList(), sceneEffects))
                     .build()
             }
         }

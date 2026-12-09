@@ -69,6 +69,51 @@ enum class AspectRatioOption(
 }
 
 @Serializable
+enum class StoryMood(
+    val labelBn: String,
+    val badgeEn: String
+) {
+    MYSTERY_TENSION("রহস্য ও সাসপেন্স", "Mystery Tension"),
+    EMOTIONAL_WARMTH("আবেগ ও গল্প", "Emotional Story"),
+    HIGH_ENERGY_ACTION("গতি ও রোমাঞ্চ", "Dynamic Action"),
+    NATURE_SERENE("প্রকৃতি ও প্রশান্তি", "Serene Nature"),
+    COSMIC_DISCOVERY("অনুসন্ধান ও তথ্য", "Discovery Arc")
+}
+
+@Serializable
+enum class StoryAct(val labelBn: String) {
+    HOOK("Act 1 • সূচনা (Hook)"),
+    SETUP("Act 2 • প্রেক্ষাপট (Setup)"),
+    TENSION("Act 3 • টেনশন (Tension)"),
+    CLIMAX("Act 4 • ক্লাইম্যাক্স (Climax)"),
+    OUTRO("Act 5 • সমাপ্তি (Outro)")
+}
+
+@Serializable
+enum class CameraMotion(val label: String) {
+    PUSH_IN("Zoom In"),
+    PULL_OUT("Pull Out"),
+    PAN_LEFT("Pan ←"),
+    PAN_RIGHT("Pan →"),
+    WHIP_ZOOM("Whip Cut")
+}
+
+@Serializable
+enum class VfxGrade(val label: String) {
+    CINEMA_TEAL_AMBER("Teal & Amber"),
+    NOIR_MYSTERY("Noir Suspense"),
+    GOLDEN_EMOTION("Golden Warmth"),
+    VIVID_NATURE("Vivid Cinema"),
+    CRISP_DOCUMENTARY("Crisp Doc")
+}
+
+@Serializable
+enum class MediaMixMode(val labelBn: String) {
+    VIDEO_AND_IMAGES("ভিডিও + ইমেজ মিক্স (প্রো)"),
+    VIDEO_ONLY("শুধু ভিডিও ফুটেজ")
+}
+
+@Serializable
 enum class StockMediaType {
     VIDEO,
     IMAGE
@@ -104,6 +149,10 @@ data class VideoScene(
     val sceneTitle: String,
     val searchQuery: String,
     val durationSeconds: Int,
+    val storyAct: StoryAct = StoryAct.SETUP,
+    val cameraMotion: CameraMotion = CameraMotion.PUSH_IN,
+    val vfxGrade: VfxGrade = VfxGrade.CINEMA_TEAL_AMBER,
+    val preferImage: Boolean = false,
     val selectedMedia: StockMediaItem? = null,
     val alternatives: List<StockMediaItem> = emptyList(),
     val checkStatus: ClipCheckStatus = ClipCheckStatus.NEEDS_CLIP,
@@ -118,7 +167,9 @@ data class VideoProject(
     val aspectRatio: AspectRatioOption,
     val targetDurationSeconds: Int,
     val scenes: List<VideoScene>,
-    val isSampleAiPlan: Boolean = true,
+    val detectedMoodLabel: String = "",
+    val mediaMixMode: MediaMixMode = MediaMixMode.VIDEO_AND_IMAGES,
+    val isSampleAiPlan: Boolean = false,
     val aiNotice: String = "",
     val exportedFilePath: String? = null,
     val exportedGalleryUri: String? = null,
