@@ -7,8 +7,12 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.FirebaseNotConfiguredException
 import com.example.data.ai.GeminiScenePlannerRepository
+import com.example.data.ai.OfflineSampleScenePlannerRepository
 import com.example.data.ai.ScenePlannerAiRepository
+import com.example.firebase.FirebaseInitManager
+import com.example.firebase.FirebaseInitState
 import com.example.data.local.ClipFlowDatabase
 import com.example.data.local.VideoProjectRepository
 import com.example.data.media.AssemblyProgress
@@ -58,11 +62,14 @@ enum class AppTab {
 class ClipFlowViewModel(application: Application) : AndroidViewModel(application) {
 
     private val aiPlanner: ScenePlannerAiRepository = GeminiScenePlannerRepository(application)
+    private val offlinePlanner: ScenePlannerAiRepository = OfflineSampleScenePlannerRepository()
     private val footageRepository = StockFootageRepository()
     private val assemblyEngine = VideoAssemblyEngine(application, footageRepository)
     private val projectRepository = VideoProjectRepository(
         ClipFlowDatabase.getInstance(application).videoProjectDao()
     )
+
+    val firebaseInitState: StateFlow<FirebaseInitState> = FirebaseInitManager.initState
 
     val savedProjects: StateFlow<List<VideoProject>> = projectRepository.allProjects
         .stateIn(
@@ -127,6 +134,13 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
         _selectedDurationSeconds.value = seconds
     }
 
+    fun retryFirebaseInit() {
+        FirebaseInitManager.initialize(getApplication())
+        if (_generationStatus.value is GenerationStatus.Error) {
+            _generationStatus.value = GenerationStatus.Idle
+        }
+    }
+
     fun createVideoPlan() {
         val prompt = _promptInput.value.trim()
         if (prompt.isBlank()) {
@@ -142,7 +156,28 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
             style = _selectedStyle.value,
             aspect = _selectedAspect.value,
             targetSeconds = _selectedDurationSeconds.value,
-            excludedUrls = emptySet()
+            excludedUrls = emptySet(),
+            useOfflinePlanner = false
+        )
+    }
+
+    fun createVideoPlanWithoutAi() {
+        val prompt = _promptInput.value.trim()
+        if (prompt.isBlank()) {
+            _generationStatus.value = GenerationStatus.Error(
+                "অনুগ্রহ করে আপনি কী ধরনের ভিডিও চান তা লিখুন।"
+            )
+            return
+        }
+        seenUrlsForRegeneration.clear()
+        regenerationCounter = 0
+        buildProjectInternal(
+            prompt = prompt,
+            style = _selectedStyle.value,
+            aspect = _selectedAspect.value,
+            targetSeconds = _selectedDurationSeconds.value,
+            excludedUrls = emptySet(),
+            useOfflinePlanner = true
         )
     }
 
@@ -157,7 +192,8 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
             style = existing.style,
             aspect = existing.aspectRatio,
             targetSeconds = existing.targetDurationSeconds,
-            excludedUrls = seenUrlsForRegeneration.toSet()
+            excludedUrls = seenUrlsForRegeneration.toSet(),
+            useOfflinePlanner = existing.isSampleAiPlan
         )
     }
 
@@ -166,7 +202,8 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
         style: TrendingStyle,
         aspect: AspectRatioOption,
         targetSeconds: Int,
-        excludedUrls: Set<String>
+        excludedUrls: Set<String>,
+        useOfflinePlanner: Boolean
     ) {
         viewModelScope.launch {
             _exportStatus.value = ExportStatus.Idle
@@ -174,7 +211,8 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
                 "দৃশ্য পরিকল্পনা তৈরি হচ্ছে..."
             )
             try {
-                val plan = aiPlanner.planScenes(
+                val activePlanner = if (useOfflinePlanner) offlinePlanner else aiPlanner
+                val plan = activePlanner.planScenes(
                     prompt = prompt,
                     style = style,
                     targetDurationSeconds = targetSeconds,
@@ -250,6 +288,11 @@ class ClipFlowViewModel(application: Application) : AndroidViewModel(application
                 projectRepository.saveProject(project)
                 _generationStatus.value = GenerationStatus.Idle
                 _activeTab.value = AppTab.STORYBOARD
+            } catch (e: FirebaseNotConfiguredException) {
+                Log.e(TAG, "Firebase not configured: ${e.message}", e)
+                _generationStatus.value = GenerationStatus.Error(
+                    e.message ?: "Firebase কনফিগারেশন পাওয়া যায়নি।"
+                )
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini scene planning timed out", e)
                 _generationStatus.value = GenerationStatus.Error(

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.firebase.FirebaseInitManager
 import com.example.ui.AppTab
 import com.example.ui.ClipFlowViewModel
 import com.example.ui.components.VideoPreviewDialog
@@ -47,13 +49,19 @@ import com.example.ui.theme.ClipFlowTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
+        FirebaseInitManager.initialize(this, intent)
         enableEdgeToEdge()
         setContent {
             ClipFlowTheme {
                 ClipFlowApp()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        FirebaseInitManager.initialize(this, intent)
     }
 }
 
@@ -69,6 +77,7 @@ fun ClipFlowApp(
     val selectedAspect by viewModel.selectedAspect.collectAsStateWithLifecycle()
     val selectedDuration by viewModel.selectedDurationSeconds.collectAsStateWithLifecycle()
     val generationStatus by viewModel.generationStatus.collectAsStateWithLifecycle()
+    val firebaseInitState by viewModel.firebaseInitState.collectAsStateWithLifecycle()
     val exportStatus by viewModel.exportStatus.collectAsStateWithLifecycle()
     val currentProject by viewModel.currentProject.collectAsStateWithLifecycle()
     val savedProjects by viewModel.savedProjects.collectAsStateWithLifecycle()
@@ -162,11 +171,14 @@ fun ClipFlowApp(
                         selectedAspect = selectedAspect,
                         selectedDurationSeconds = selectedDuration,
                         generationStatus = generationStatus,
+                        firebaseInitState = firebaseInitState,
                         onPromptChange = viewModel::updatePrompt,
                         onStyleSelect = viewModel::selectStyle,
                         onAspectSelect = viewModel::selectAspect,
                         onDurationSelect = viewModel::selectDuration,
                         onGenerateClick = viewModel::createVideoPlan,
+                        onGenerateWithoutAiClick = viewModel::createVideoPlanWithoutAi,
+                        onRetryFirebaseInit = viewModel::retryFirebaseInit,
                         modifier = Modifier.weight(1f)
                     )
                     AppTab.STORYBOARD -> StoryboardScreen(

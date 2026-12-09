@@ -29,18 +29,22 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CropPortrait
 import androidx.compose.material.icons.filled.CropLandscape
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
@@ -63,7 +67,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.AspectRatioOption
 import com.example.domain.model.TrendingStyle
+import com.example.firebase.FirebaseConfigSnapshot
+import com.example.firebase.FirebaseInitState
 import com.example.ui.GenerationStatus
+import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.EmeraldVerified
 
@@ -91,11 +98,14 @@ fun StudioCreateScreen(
     selectedAspect: AspectRatioOption,
     selectedDurationSeconds: Int,
     generationStatus: GenerationStatus,
+    firebaseInitState: FirebaseInitState,
     onPromptChange: (String) -> Unit,
     onStyleSelect: (TrendingStyle) -> Unit,
     onAspectSelect: (AspectRatioOption) -> Unit,
     onDurationSelect: (Int) -> Unit,
     onGenerateClick: () -> Unit,
+    onGenerateWithoutAiClick: () -> Unit,
+    onRetryFirebaseInit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isLoading = generationStatus is GenerationStatus.Planning ||
@@ -178,6 +188,14 @@ fun StudioCreateScreen(
                     )
                 }
             }
+
+            // Firebase Initialization Status & Diagnostics
+            FirebaseInitStatusBanner(
+                state = firebaseInitState,
+                isBusy = isLoading,
+                onRetry = onRetryFirebaseInit,
+                onContinueOffline = onGenerateWithoutAiClick
+            )
 
             // Prompt Section
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -508,6 +526,172 @@ fun StudioCreateScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun FirebaseInitStatusBanner(
+    state: FirebaseInitState,
+    isBusy: Boolean,
+    onRetry: () -> Unit,
+    onContinueOffline: () -> Unit
+) {
+    when (state) {
+        FirebaseInitState.Checking -> {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = "Firebase AI কনফিগারেশন যাচাই হচ্ছে...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        is FirebaseInitState.Ready -> {
+            Surface(
+                color = EmeraldVerified.copy(alpha = 0.1f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = EmeraldVerified,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Gemini AI সক্রিয় • প্রজেক্ট: ${state.config.projectId ?: "Ready"} • ${state.appCheckMode}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmeraldVerified,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        is FirebaseInitState.MissingConfig -> {
+            FirebaseErrorDiagnosticCard(
+                title = "Firebase কনফিগারেশন পাওয়া যায়নি",
+                reason = state.reason,
+                config = state.config,
+                technicalDetail = "Missing keys: ${state.config.missingKeys.joinToString(", ")}",
+                isBusy = isBusy,
+                onRetry = onRetry,
+                onContinueOffline = onContinueOffline
+            )
+        }
+        is FirebaseInitState.Failed -> {
+            FirebaseErrorDiagnosticCard(
+                title = "Firebase চালু হতে ব্যর্থ হয়েছে",
+                reason = state.reason,
+                config = state.config,
+                technicalDetail = state.technicalDetail,
+                isBusy = isBusy,
+                onRetry = onRetry,
+                onContinueOffline = onContinueOffline
+            )
+        }
+    }
+}
+
+@Composable
+private fun FirebaseErrorDiagnosticCard(
+    title: String,
+    reason: String,
+    config: FirebaseConfigSnapshot?,
+    technicalDetail: String,
+    isBusy: Boolean,
+    onRetry: () -> Unit,
+    onContinueOffline: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = AmberHighlight.copy(alpha = 0.12f)
+        ),
+        border = BorderStroke(1.dp, AmberHighlight.copy(alpha = 0.6f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("firebase_diagnostic_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = AmberHighlight
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AmberHighlight
+                )
+            }
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (config != null) {
+                Text(
+                    text = "Package: ${config.packageName} | AppID: ${if (config.hasGoogleAppId) "OK" else "Missing"} | ApiKey: ${if (config.hasGoogleApiKey) "OK" else "Missing"} | ProjectID: ${if (config.hasProjectId) "OK" else "Missing"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (technicalDetail.isNotBlank()) {
+                Text(
+                    text = technicalDetail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRetry,
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("আবার যাচাই", maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onContinueOffline,
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1.3f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("AI ছাড়া ফুটেজে বানান", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

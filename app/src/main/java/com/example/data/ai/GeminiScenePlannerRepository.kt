@@ -4,7 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.example.domain.model.TrendingStyle
 import com.example.domain.model.VideoScene
-import com.example.ensureFirebaseInitialized
+import com.example.firebase.FirebaseInitManager
+import com.example.firebase.FirebaseInitState
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -40,6 +41,17 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "rate limit",
     "too many requests",
     "deadline exceeded"
+)
+
+class FirebaseNotConfiguredException(
+    val initState: FirebaseInitState
+) : IllegalStateException(
+    when (initState) {
+        is FirebaseInitState.MissingConfig -> initState.reason
+        is FirebaseInitState.Failed -> "${initState.reason} (${initState.technicalDetail})"
+        FirebaseInitState.Checking -> "Firebase এখনও ইনিশিয়ালাইজ হচ্ছে।"
+        is FirebaseInitState.Ready -> ""
+    }
 )
 
 class GeminiScenePlannerRepository(
@@ -146,8 +158,9 @@ class GeminiScenePlannerRepository(
         targetDurationSeconds: Int,
         variationSeed: Int
     ): ScenePlanResult {
-        check(ensureFirebaseInitialized(appContext)) {
-            "Firebase কনফিগারেশন ইনিশিয়ালাইজ করা যায়নি। অনুগ্রহ করে অ্যাপটি রিস্টার্ট করে আবার চেষ্টা করুন।"
+        val initState = FirebaseInitManager.ensureReady(appContext)
+        if (initState !is FirebaseInitState.Ready) {
+            throw FirebaseNotConfiguredException(initState)
         }
         val desiredSceneCount = when {
             targetDurationSeconds <= 60 -> (targetDurationSeconds / style.minClipSeconds).coerceIn(5, 14)
